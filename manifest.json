@@ -1,0 +1,26 @@
+{
+  "name": "One Flesh — A 365-Day Devotional",
+  "short_name": "One Flesh",
+  "description": "A 365-day devotional for married couples. Design, Roles, Intimacy, Communication, Forgiveness, Mission.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f5ecd9",
+  "theme_color": "#3a2a1f",
+  "categories": ["lifestyle", "education", "books"],
+  "icons": [
+    {
+      "src": "icons/icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

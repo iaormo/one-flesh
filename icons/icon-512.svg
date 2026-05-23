@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3a2a1f"/>
+      <stop offset="100%" stop-color="#1f1611"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="86" fill="url(#bg)"/>
+  <g fill="#f5ecd9">
+    <rect x="90" y="112" width="155" height="288" rx="8"/>
+    <rect x="267" y="112" width="155" height="288" rx="8"/>
+    <rect x="248" y="100" width="16" height="312" fill="#a07c4b"/>
+  </g>
+  <g stroke="#7a5a3b" stroke-width="4" fill="none" opacity="0.5">
+    <line x1="118" y1="166" x2="218" y2="166"/>
+    <line x1="118" y1="202" x2="218" y2="202"/>
+    <line x1="118" y1="238" x2="208" y2="238"/>
+    <line x1="118" y1="274" x2="218" y2="274"/>
+    <line x1="294" y1="166" x2="394" y2="166"/>
+    <line x1="294" y1="202" x2="394" y2="202"/>
+    <line x1="294" y1="238" x2="384" y2="238"/>
+    <line x1="294" y1="274" x2="394" y2="274"/>
+  </g>
+  <g fill="#c1432e">
+    <path d="M 256 326 C 242 310 214 310 214 332 C 214 354 256 380 256 380 C 256 380 298 354 298 332 C 298 310 270 310 256 326 Z"/>
+  </g>
+  <text x="256" y="438" font-family="Georgia, serif" font-size="36" fill="#c9a76a" text-anchor="middle" font-style="italic">One Flesh</text>
+</svg>

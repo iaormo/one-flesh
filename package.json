@@ -1,0 +1,13 @@
+{
+  "name": "one-flesh-pwa",
+  "version": "1.0.0",
+  "description": "One Flesh — A 365-Day Devotional for Married Couples. PWA flipbook.",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
