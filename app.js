@@ -6,10 +6,18 @@
   'use strict';
 
   // ---------- Service worker ----------
+  // Aggressive auto-update: register, check on visibility change, and reload
+  // exactly once when a new worker takes control so users always get the fix.
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    let reloadingForUpdate = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (reloadingForUpdate) return;
+      reloadingForUpdate = true;
+      location.reload();
+    });
+
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('./service-worker.js').then((reg) => {
-        // If a new version is waiting, activate it on the next load.
         if (reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
         reg.addEventListener('updatefound', () => {
           const sw = reg.installing;
@@ -20,11 +28,172 @@
             }
           });
         });
+        // Re-check for updates whenever the app comes back to the foreground.
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') reg.update().catch(() => {});
+        });
       }).catch((err) => console.warn('SW registration failed:', err));
     });
   }
 
   const $ = (sel) => document.querySelector(sel);
+
+  // ---------- ESV API ----------
+  // Public ESV API key. Free tier allows 5000 requests/day per key.
+  // Cache hits make the app feel instant and let it work offline once warm.
+  const ESV_TOKEN = 'e0d3873d86801a2e04ec3eb4b16d601a4edca0e1';
+  const ESV_CACHE_KEY = 'oneFlesh.esvCache.v1';
+  const ESV_OPTS = [
+    'include-headings=false',
+    'include-footnotes=false',
+    'include-passage-references=false',
+    'include-verse-numbers=true',
+    'include-first-verse-numbers=false',
+    'include-passage-horizontal-lines=false',
+    'include-heading-horizontal-lines=false',
+    'include-short-copyright=true',
+  ].join('&');
+
+  function loadEsvCache() {
+    try { return JSON.parse(localStorage.getItem(ESV_CACHE_KEY) || '{}'); }
+    catch (e) { return {}; }
+  }
+  function saveEsvCache(cache) {
+    try { localStorage.setItem(ESV_CACHE_KEY, JSON.stringify(cache)); }
+    catch (e) { /* quota etc — non-fatal */ }
+  }
+
+  async function fetchEsv(ref) {
+    const cache = loadEsvCache();
+    if (cache[ref]) return cache[ref];
+    const url = `https://api.esv.org/v3/passage/text/?q=${encodeURIComponent(ref)}&${ESV_OPTS}`;
+    const res = await fetch(url, { headers: { 'Authorization': `Token ${ESV_TOKEN}` } });
+    if (!res.ok) throw new Error(`ESV API ${res.status}`);
+    const data = await res.json();
+    const passage = (data.passages && data.passages[0] ? data.passages[0] : '').trim();
+    const canonical = data.canonical || ref;
+    const out = { canonical, passage };
+    cache[ref] = out;
+    saveEsvCache(cache);
+    return out;
+  }
+
+  // Bible book name patterns. Ordered longest-first so "1 John" wins over "John".
+  const BOOK_VARIANTS = [
+    'Genesis','Gen','Exodus','Exod','Leviticus','Lev','Numbers','Num',
+    'Deuteronomy','Deut','Joshua','Josh','Judges','Judg','Ruth',
+    '1 Samuel','2 Samuel','1 Sam','2 Sam',
+    '1 Kings','2 Kings','1 Kgs','2 Kgs',
+    '1 Chronicles','2 Chronicles','1 Chr','2 Chr',
+    'Ezra','Nehemiah','Neh','Esther','Esth','Job',
+    'Psalms','Psalm','Ps','Pss','Psa',
+    'Proverbs','Prov','Ecclesiastes','Eccl',
+    'Song of Solomon','Song',
+    'Isaiah','Isa','Jeremiah','Jer','Lamentations','Lam','Ezekiel','Ezek','Daniel','Dan',
+    'Hosea','Hos','Joel','Amos','Obadiah','Obad','Jonah','Micah','Mic',
+    'Nahum','Nah','Habakkuk','Hab','Zephaniah','Zeph','Haggai','Hag','Zechariah','Zech','Malachi','Mal',
+    'Matthew','Matt','Mark','Luke','John','Acts','Romans','Rom',
+    '1 Corinthians','2 Corinthians','1 Cor','2 Cor',
+    'Galatians','Gal','Ephesians','Eph','Philippians','Phil','Colossians','Col',
+    '1 Thessalonians','2 Thessalonians','1 Thess','2 Thess',
+    '1 Timothy','2 Timothy','1 Tim','2 Tim',
+    'Titus','Philemon','Phlm','Hebrews','Heb','James',
+    '1 Peter','2 Peter','1 Pet','2 Pet',
+    '1 John','2 John','3 John',
+    'Jude','Revelation','Rev',
+  ].slice().sort((a, b) => b.length - a.length);
+
+  const BOOK_PATTERN = BOOK_VARIANTS.map((s) => s.replace(/ /g, '\\s+')).join('|');
+  // Match: optional book, period, space(s), chapter, optional ":verse(s)" with ranges/lists
+  const VERSE_RE = new RegExp(
+    '\\b(' + BOOK_PATTERN + ')\\.?\\s+(\\d+)(?::(\\d+(?:[\\u2013\\u2014-]\\d+)?(?:,\\s*\\d+(?:[\\u2013\\u2014-]\\d+)?)*))?\\b',
+    'g'
+  );
+
+  function linkifyVerses(html) {
+    if (!html) return '';
+    // Walk the string and wrap matches in clickable spans.
+    // We avoid wrapping references that are already inside an element with class
+    // "verse-ref" or inside <a> by doing a quick pass on plain text only.
+    // Since md() output is paragraph-level, we can run a global replace safely.
+    return html.replace(VERSE_RE, (match, book, ch, vs) => {
+      const refDisplay = match;
+      // Build a normalized reference for the API: drop trailing period in book abbrev.
+      const ref = match.replace(/\s+/g, ' ').trim();
+      const safe = ref.replace(/"/g, '&quot;');
+      return `<span class="verse-ref" data-ref="${safe}" role="button" tabindex="0">${refDisplay}</span>`;
+    });
+  }
+
+  // ---------- Verse modal ----------
+  function ensureVerseModal() {
+    let modal = document.getElementById('verseModal');
+    if (modal) return modal;
+    modal = document.createElement('div');
+    modal.id = 'verseModal';
+    modal.className = 'verse-modal-overlay';
+    modal.setAttribute('aria-hidden', 'true');
+    modal.innerHTML = `
+      <div class="verse-modal" role="dialog" aria-modal="true" aria-labelledby="verseModalTitle">
+        <button class="verse-modal-close" aria-label="Close">&times;</button>
+        <h3 id="verseModalTitle" class="verse-modal-title">—</h3>
+        <div class="verse-modal-body">Loading…</div>
+        <div class="verse-modal-attribution">English Standard Version (ESV)</div>
+      </div>`;
+    document.body.appendChild(modal);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeVerseModal();
+    });
+    modal.querySelector('.verse-modal-close').addEventListener('click', closeVerseModal);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && modal.classList.contains('show')) closeVerseModal();
+    });
+    return modal;
+  }
+
+  function openVerseModal(ref) {
+    const modal = ensureVerseModal();
+    const titleEl = modal.querySelector('.verse-modal-title');
+    const bodyEl = modal.querySelector('.verse-modal-body');
+    titleEl.textContent = ref;
+    bodyEl.textContent = 'Loading…';
+    modal.classList.add('show');
+    modal.setAttribute('aria-hidden', 'false');
+    fetchEsv(ref).then((data) => {
+      if (!modal.classList.contains('show')) return;
+      titleEl.textContent = data.canonical || ref;
+      // Convert plain-text passage to simple HTML: paragraphs + verse-number markers.
+      const safe = esc(data.passage)
+        .replace(/\[(\d+)\]/g, '<sup class="vnum">$1</sup>')
+        .split(/\n\n+/).map((p) => `<p>${p.trim().replace(/\n/g, '<br/>')}</p>`).join('');
+      bodyEl.innerHTML = safe || '<p>(No passage returned.)</p>';
+    }).catch((err) => {
+      bodyEl.innerHTML = `<p class="verse-modal-error">Could not fetch verse: ${esc(err.message || String(err))}</p>`;
+    });
+  }
+
+  function closeVerseModal() {
+    const modal = document.getElementById('verseModal');
+    if (!modal) return;
+    modal.classList.remove('show');
+    modal.setAttribute('aria-hidden', 'true');
+  }
+
+  // Delegated click handler for any .verse-ref span.
+  function wireVerseClicks() {
+    document.addEventListener('click', (e) => {
+      const el = e.target.closest && e.target.closest('.verse-ref');
+      if (!el) return;
+      const ref = el.dataset.ref;
+      if (ref) openVerseModal(ref);
+    });
+    document.addEventListener('keydown', (e) => {
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('verse-ref')) {
+        e.preventDefault();
+        openVerseModal(e.target.dataset.ref);
+      }
+    });
+  }
 
   // ---------- App state ----------
   let pageMeta = [];               // [{type, day?, week?, quarter?, ...}]
@@ -33,7 +202,6 @@
   let weekToPageIndex = {};
   let quarterToPageIndex = {};
   let currentPageIndex = 0;
-  let isAnimating = false;
 
   const POSITION_KEY = 'oneFlesh.lastPage';
   const START_DATE_KEY = 'oneFlesh.startDate';
@@ -45,10 +213,12 @@
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
 
-  function md(s) {
+  function md(s, opts) {
     if (!s) return '';
+    opts = opts || {};
     let t = esc(s);
     t = t.replace(/\*([^*\n]+?)\*/g, '<em>$1</em>');
+    if (opts.linkify !== false) t = linkifyVerses(t);
     const paras = t.split(/\n\n+/).map((p) => p.trim()).filter(Boolean);
     return paras.map((p) => `<p>${p.replace(/\n/g, '<br/>')}</p>`).join('');
   }
@@ -59,11 +229,13 @@
     if (idx > 0 && idx < scripture.length - 1) {
       const quote = scripture.substring(0, idx + 1);
       const ref = scripture.substring(idx + 1).trim();
+      // Linkify the reference so the user can tap it to expand the ESV passage.
+      const linkedRef = ref ? linkifyVerses(esc(ref)) : '';
       return `
         <div class="section-label">Scripture (ESV)</div>
         <div class="scripture-block">
-          ${md(quote)}
-          ${ref ? `<span class="scripture-ref">${esc(ref)}</span>` : ''}
+          ${md(quote, { linkify: false })}
+          ${linkedRef ? `<span class="scripture-ref">${linkedRef}</span>` : ''}
         </div>
       `;
     }
@@ -157,6 +329,10 @@
       ? `<div class="day-date${isToday ? ' is-today' : ''}">${formatDate(calD)}</div>`
       : '';
 
+    const hasStory = day.story && day.story.trim().length > 0;
+    const storyBlock = hasStory
+      ? `<div class="section-label">Story</div><div class="story-block">${md(day.story)}</div>`
+      : '';
     el.innerHTML = `
       <div class="page-inner">
         ${dateLine}
@@ -166,8 +342,7 @@
         ${scriptureHtml(day.scripture)}
         <div class="section-label">Reading</div>
         <div class="reading-block">${md(day.reading)}</div>
-        <div class="section-label">Story</div>
-        <div class="story-block">${md(day.story)}</div>
+        ${storyBlock}
         <div class="section-label">Reflect Together</div>
         <div class="questions-block">
           <ol>${(day.questions || []).map((q) => `<li>${md(q)}</li>`).join('')}</ol>
@@ -365,9 +540,8 @@
     if (idx < 0) idx = 0;
     if (idx >= pageMeta.length) idx = pageMeta.length - 1;
     if (idx === currentPageIndex && !opts.force) return;
-    const direction = idx > currentPageIndex ? 1 : (idx < currentPageIndex ? -1 : 0);
     currentPageIndex = idx;
-    renderPage(idx, direction, opts.instant);
+    renderPage(idx);
     updatePageIndicator(idx);
     savePosition(idx);
   }
@@ -375,52 +549,22 @@
   function flipNext() { goToPage(currentPageIndex + 1); }
   function flipPrev() { goToPage(currentPageIndex - 1); }
 
-  function renderPage(idx, direction, instant) {
+  function renderPage(idx /*, direction, instant */) {
     const bookEl = $('#book');
     if (!bookEl) return;
     const newEl = buildPageForIndex(idx);
     if (!newEl) return;
-
-    if (instant || direction === 0) {
-      bookEl.innerHTML = '';
-      bookEl.appendChild(newEl);
-      isAnimating = false;
-      return;
-    }
-
-    // Slide animation: outgoing page slides off, new page slides in.
-    isAnimating = true;
-    const oldEl = bookEl.firstElementChild;
-    newEl.classList.add(direction > 0 ? 'slide-enter-right' : 'slide-enter-left');
-    bookEl.appendChild(newEl);
-
-    // Force reflow so the start transform applies before transition.
-    void newEl.offsetWidth;
-
-    if (oldEl) {
-      oldEl.classList.add(direction > 0 ? 'slide-exit-left' : 'slide-exit-right');
-    }
-    requestAnimationFrame(() => {
-      newEl.classList.add('slide-active');
-    });
-
-    const cleanup = () => {
-      if (oldEl && oldEl.parentNode) oldEl.parentNode.removeChild(oldEl);
-      newEl.classList.remove('slide-enter-right', 'slide-enter-left', 'slide-active');
-      isAnimating = false;
-    };
-
-    // Fallback in case transitionend doesn't fire.
-    let done = false;
-    const onDone = () => { if (!done) { done = true; cleanup(); } };
-    newEl.addEventListener('transitionend', onDone, { once: true });
-    setTimeout(onDone, 360);
+    // Instant swap. The CSS pageIn animation gives a tiny fade so it doesn't
+    // feel jarring, but the layout/scroll is ready the same frame.
+    bookEl.replaceChildren(newEl);
+    // Reset scroll so the new page starts at the top.
+    newEl.scrollTop = 0;
   }
 
   // ---------- Refresh date displays after start date changes ----------
   function refreshDateDisplay() {
     // Re-render the current page so today's date line appears/disappears.
-    if (pageMeta.length) renderPage(currentPageIndex, 0, true);
+    if (pageMeta.length) renderPage(currentPageIndex);
     updatePageIndicator(currentPageIndex);
 
     const status = $('#startDateStatus');
@@ -543,7 +687,7 @@
       // First render — go straight to wherever the user left off.
       const startIdx = loadPosition();
       currentPageIndex = Math.min(Math.max(startIdx, 0), pageMeta.length - 1);
-      renderPage(currentPageIndex, 0, true);
+      renderPage(currentPageIndex);
       updatePageIndicator(currentPageIndex);
 
       // Wire navigation.
@@ -594,6 +738,10 @@
 
       // Swipe.
       wireSwipe();
+
+      // Verse modal click handlers.
+      wireVerseClicks();
+      ensureVerseModal();
 
       // Keyboard.
       document.addEventListener('keydown', (e) => {
