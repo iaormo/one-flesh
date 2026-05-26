@@ -379,12 +379,14 @@
     el.className = 'page about-page';
     el.innerHTML = `
       <div class="page-inner">
-        <div class="day-meta">A Word Before Beginning</div>
+        <div class="day-meta">A Word Before We Begin</div>
         <h1 class="day-title" style="border:none;">Welcome</h1>
         <div class="reading-block">
-          <p>This is a year of short daily readings for husbands and wives. Five movements a day. Read it together when you can. When you cannot, read it apart and bring what struck you back to the table later. The goal is not to finish the reading. The goal is to keep talking, and to keep building.</p>
-          <p>Each day has the same five movements. Scripture, Reading, Story, Reflect Together, Pray Together. Some weeks include a sixth movement, the One Flesh Practice, a weekly exercise from the framework.</p>
-          <p>You are not reading this because your marriage is broken. You are reading it because every marriage, even a good one, is being slowly forged. The fire is not your enemy. The fire is the friend of the gold.</p>
+          <p>This book wasn't really our idea. We kept finding ourselves in the same conversation with other married couples, sometimes after a retreat, sometimes over a long dinner that turned serious. Someone would ask something hard about marriage, and we'd end up handing them a sentence from a book that had helped us, then another, then a third.</p>
+          <p>After a while we had enough sentences for a year. So we put them in order and built this for couples we love. Most of what's here came from teachers who shaped us. They're named where they appear, marked with an asterisk, and listed in the Bibliography at the back.</p>
+          <p>The Reflect Together questions are ours. We wrote them for the kind of marriage that wants to actually talk.</p>
+          <p>You are not reading this because your marriage is broken. You are reading it because every marriage, even a good one, is being slowly forged. The fire is not your enemy. It is the friend of the gold.</p>
+          <p style="text-align:right; font-style:italic; margin-top:1.5rem;">&mdash; Ian and Heidi</p>
         </div>
       </div>
       <div class="page-num">ii</div>
