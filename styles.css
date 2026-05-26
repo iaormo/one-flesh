@@ -978,3 +978,71 @@ body {
   .verse-modal-title { font-size: 1.15rem; padding-right: 2.5rem; }
   .verse-modal-body { font-size: 1rem; padding: 0.85rem 1.15rem; }
 }
+
+/* ---------- Appendix pages ---------- */
+.appendix-page .day-title {
+  font-size: clamp(1.4rem, 5vw, 1.9rem);
+  margin-bottom: 1rem;
+}
+.appendix-body h3 {
+  font-family: var(--sans);
+  font-size: 0.95rem;
+  font-weight: 600;
+  margin: 1.5rem 0 0.5rem;
+  color: var(--accent, #7a3b2a);
+  letter-spacing: 0.04em;
+}
+.appendix-body h4 {
+  font-family: var(--sans);
+  font-size: 0.85rem;
+  font-weight: 600;
+  margin: 1rem 0 0.4rem;
+  color: var(--ink-soft, #4a3a2c);
+  letter-spacing: 0.04em;
+}
+.appendix-body p {
+  margin: 0 0 0.8rem 0;
+}
+.appendix-body ul,
+.appendix-body ol {
+  margin: 0.4rem 0 1rem 1.2rem;
+  padding: 0;
+}
+.appendix-body li {
+  margin-bottom: 0.3rem;
+  line-height: 1.45;
+}
+
+.appendix-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.5rem 0 1.2rem 0;
+  font-family: var(--sans);
+  font-size: 0.85rem;
+}
+.appendix-table th,
+.appendix-table td {
+  text-align: left;
+  padding: 0.5rem 0.7rem;
+  border-bottom: 1px solid rgba(107, 74, 30, 0.18);
+  vertical-align: top;
+}
+.appendix-table th {
+  font-weight: 600;
+  color: var(--accent, #7a3b2a);
+  background: rgba(201, 167, 106, 0.10);
+  border-bottom-width: 2px;
+}
+.appendix-table tr:last-child td {
+  border-bottom: none;
+}
+
+@media (max-width: 520px) {
+  .appendix-table {
+    font-size: 0.78rem;
+  }
+  .appendix-table th,
+  .appendix-table td {
+    padding: 0.4rem 0.5rem;
+  }
+}

@@ -198,9 +198,11 @@
   // ---------- App state ----------
   let pageMeta = [];               // [{type, day?, week?, quarter?, ...}]
   let allDaysData = {};            // day# -> day object
+  let allAppendices = [];          // list of appendix sections
   let dayToPageIndex = {};
   let weekToPageIndex = {};
   let quarterToPageIndex = {};
+  let appendixToPageIndex = {};
   let currentPageIndex = 0;
 
   const POSITION_KEY = 'oneFlesh.lastPage';
@@ -384,7 +386,6 @@
         <div class="reading-block">
           <p>This book wasn't really our idea. We kept finding ourselves in the same conversation with other married couples, sometimes after a retreat, sometimes over a long dinner that turned serious. Someone would ask something hard about marriage, and we'd end up handing them a sentence from a book that had helped us, then another, then a third.</p>
           <p>After a while we had enough sentences for a year. So we put them in order and built this for couples we love. Most of what's here came from teachers who shaped us. They're named where they appear, marked with an asterisk, and listed in the Bibliography at the back.</p>
-          <p>The Reflect Together questions are ours. We wrote them for the kind of marriage that wants to actually talk.</p>
           <p>You are not reading this because your marriage is broken. You are reading it because every marriage, even a good one, is being slowly forged. The fire is not your enemy. It is the friend of the gold.</p>
           <p style="text-align:right; font-style:italic; margin-top:1.5rem;">&mdash; Ian and Heidi</p>
         </div>
@@ -412,6 +413,118 @@
     return el;
   }
 
+  // ---------- Appendix markdown renderer ----------
+  // Handles paragraphs, simple unordered lists, simple ordered lists, and
+  // pipe-style tables. Italics are converted, verse references are linkified.
+  function renderAppendixBody(src) {
+    if (!src) return '';
+    const lines = src.split('\n');
+    const out = [];
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      // Blank line
+      if (!line.trim()) { i++; continue; }
+      // Heading (### or ####)
+      if (/^####\s+/.test(line)) {
+        out.push(`<h4>${escMd(line.replace(/^####\s+/, ''))}</h4>`);
+        i++; continue;
+      }
+      if (/^###\s+/.test(line)) {
+        out.push(`<h3>${escMd(line.replace(/^###\s+/, ''))}</h3>`);
+        i++; continue;
+      }
+      // Table
+      if (line.includes('|') && i + 1 < lines.length && /^\|\s*[-:]+/.test(lines[i + 1].replace(/\s/g, ''))) {
+        const headerCells = parseRow(line);
+        // Skip separator
+        i += 2;
+        const rows = [];
+        while (i < lines.length && lines[i].includes('|') && lines[i].trim().startsWith('|')) {
+          rows.push(parseRow(lines[i]));
+          i++;
+        }
+        let html = '<table class="appendix-table"><thead><tr>';
+        headerCells.forEach((c) => { html += `<th>${escMd(c)}</th>`; });
+        html += '</tr></thead><tbody>';
+        rows.forEach((r) => {
+          html += '<tr>';
+          r.forEach((c) => { html += `<td>${escMd(c)}</td>`; });
+          html += '</tr>';
+        });
+        html += '</tbody></table>';
+        out.push(html);
+        continue;
+      }
+      // Unordered list (one or more lines starting with - )
+      if (/^-\s+/.test(line)) {
+        const items = [];
+        while (i < lines.length && /^-\s+/.test(lines[i])) {
+          items.push(lines[i].replace(/^-\s+/, ''));
+          i++;
+        }
+        out.push('<ul>' + items.map((it) => `<li>${escMd(it)}</li>`).join('') + '</ul>');
+        continue;
+      }
+      // Ordered list
+      if (/^\d+\.\s+/.test(line)) {
+        const items = [];
+        while (i < lines.length && /^\d+\.\s+/.test(lines[i])) {
+          items.push(lines[i].replace(/^\d+\.\s+/, ''));
+          i++;
+        }
+        out.push('<ol>' + items.map((it) => `<li>${escMd(it)}</li>`).join('') + '</ol>');
+        continue;
+      }
+      // Paragraph: consume until a blank line
+      const para = [];
+      while (i < lines.length && lines[i].trim() && !/^#/.test(lines[i]) && !/^[-*]\s/.test(lines[i]) && !/^\d+\.\s/.test(lines[i]) && !lines[i].includes('|')) {
+        para.push(lines[i]);
+        i++;
+      }
+      if (para.length) {
+        out.push(`<p>${escMd(para.join(' '))}</p>`);
+      }
+    }
+    return out.join('\n');
+  }
+
+  function parseRow(line) {
+    // Strip leading/trailing | and split
+    const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+    return trimmed.split('|').map((c) => c.trim());
+  }
+
+  // Markdown-ish inline escape + emphasis + verse linkify (used inside appendix body)
+  function escMd(s) {
+    let t = esc(s);
+    t = t.replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>');
+    t = t.replace(/\*([^*\n]+?)\*/g, '<em>$1</em>');
+    t = linkifyVerses(t);
+    return t;
+  }
+
+  function buildAppendixElement(meta) {
+    const ap = allAppendices[meta.appendixIndex];
+    if (!ap) {
+      const el = document.createElement('div');
+      el.className = 'page';
+      el.innerHTML = '<div class="page-inner"><p>Appendix not found.</p></div>';
+      return el;
+    }
+    const el = document.createElement('div');
+    el.className = 'page appendix-page';
+    el.innerHTML = `
+      <div class="page-inner">
+        <div class="day-meta">Appendix</div>
+        <h1 class="day-title">${esc(ap.title)}</h1>
+        <div class="reading-block appendix-body">${renderAppendixBody(ap.body)}</div>
+      </div>
+      <div class="page-num">${esc(ap.title.split('.')[0])}</div>
+    `;
+    return el;
+  }
+
   function buildBackCoverElement() {
     const el = document.createElement('div');
     el.className = 'page cover';
@@ -432,6 +545,7 @@
       case 'about':   return buildAboutElement();
       case 'quarter': return buildQuarterDivider(meta.quarter, meta.quarter_title);
       case 'day':     return buildDayElement(allDaysData[meta.day]);
+      case 'appendix': return buildAppendixElement(meta);
       case 'back':    return buildBackCoverElement();
       default: {
         const el = document.createElement('div');
@@ -445,9 +559,11 @@
   function buildMeta(content) {
     pageMeta = [];
     allDaysData = {};
+    allAppendices = [];
     dayToPageIndex = {};
     weekToPageIndex = {};
     quarterToPageIndex = {};
+    appendixToPageIndex = {};
 
     pageMeta.push({ type: 'cover' });
     pageMeta.push({ type: 'about' });
@@ -466,6 +582,15 @@
       dayToPageIndex[day.day] = pageMeta.length;
       pageMeta.push({ type: 'day', day: day.day, week: day.week, quarter: day.quarter });
     });
+
+    // Appendix pages, one page per appendix section
+    if (Array.isArray(content.appendices)) {
+      allAppendices = content.appendices;
+      content.appendices.forEach((ap, idx) => {
+        appendixToPageIndex[idx] = pageMeta.length;
+        pageMeta.push({ type: 'appendix', appendixIndex: idx, title: ap.title });
+      });
+    }
 
     pageMeta.push({ type: 'back' });
   }
@@ -507,6 +632,27 @@
       li.appendChild(btn);
       weekList.appendChild(li);
     });
+
+    // Build appendix list (rendered inside #appendixList if present, else appended to drawer)
+    const appendixList = document.getElementById('appendixList');
+    if (appendixList && Array.isArray(content.appendices)) {
+      appendixList.innerHTML = '';
+      content.appendices.forEach((ap, idx) => {
+        const li = document.createElement('li');
+        const btn = document.createElement('button');
+        // Short label: "A. A Note on Sources"
+        const shortTitle = ap.title.replace(/^APPENDIX\s+/, '').replace(/^\s*/, '');
+        const num = ap.title.startsWith('BIBLIOGRAPHY') ? 'Bib' : (ap.title.match(/APPENDIX\s+([A-Z])/) || [])[1] || '*';
+        btn.innerHTML = `<span class="num">${num}</span><span>${esc(shortTitle)}</span>`;
+        btn.addEventListener('click', () => {
+          const pageIdx = appendixToPageIndex[idx];
+          if (pageIdx != null) goToPage(pageIdx);
+          closeDrawer();
+        });
+        li.appendChild(btn);
+        appendixList.appendChild(li);
+      });
+    }
   }
 
   function openDrawer() {
@@ -532,6 +678,7 @@
     } else if (meta.type === 'quarter') indicator.textContent = `Quarter ${romanize(meta.quarter)}`;
     else if (meta.type === 'cover') indicator.textContent = 'Cover';
     else if (meta.type === 'about') indicator.textContent = 'Welcome';
+    else if (meta.type === 'appendix') indicator.textContent = (meta.title || 'Appendix').replace(/^APPENDIX\s+/, '');
     else if (meta.type === 'back')  indicator.textContent = 'End';
     else indicator.textContent = `${currentIndex + 1} / ${pageMeta.length}`;
   }
