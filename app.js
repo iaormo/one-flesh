@@ -70,7 +70,13 @@
     const res = await fetch(url, { headers: { 'Authorization': `Token ${ESV_TOKEN}` } });
     if (!res.ok) throw new Error(`ESV API ${res.status}`);
     const data = await res.json();
-    const passage = (data.passages && data.passages[0] ? data.passages[0] : '').trim();
+    // Join ALL passage segments. The ESV API returns one element per
+    // contiguous passage. For a comma-separated reference like
+    // "1 John 4:8, 16" the array can have two elements; we want both.
+    const passage = (Array.isArray(data.passages) ? data.passages : [])
+      .map((p) => (p || '').trim())
+      .filter(Boolean)
+      .join('\n\n');
     const canonical = data.canonical || ref;
     const out = { canonical, passage };
     cache[ref] = out;
@@ -125,6 +131,86 @@
     });
   }
 
+  // ---------- Speech ----------
+  // Use the browser's built-in speechSynthesis to read a passage aloud.
+  // Free, offline, no extra dependency.
+  let currentUtterance = null;
+  let currentSpeakBtn = null;
+
+  function speechAvailable() {
+    return typeof window !== 'undefined' && 'speechSynthesis' in window;
+  }
+
+  function pickEnglishVoice() {
+    try {
+      const voices = window.speechSynthesis.getVoices() || [];
+      // Prefer a high-quality English voice when available
+      const prefs = [
+        (v) => v.lang === 'en-US' && /(Samantha|Google US English|Microsoft Aria)/i.test(v.name),
+        (v) => v.lang === 'en-US',
+        (v) => /^en/i.test(v.lang),
+      ];
+      for (const p of prefs) {
+        const v = voices.find(p);
+        if (v) return v;
+      }
+    } catch (e) { /* ignore */ }
+    return null;
+  }
+
+  function plainSpeechText(passage) {
+    if (!passage) return '';
+    return String(passage)
+      .replace(/<[^>]+>/g, '')              // strip any HTML
+      .replace(/\[\d+\]/g, '')                // strip verse number markers
+      .replace(/\(ESV\)/gi, '')                // skip the (ESV) tag if present
+      .replace(/[–—]/g, ', ')        // dashes to commas
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function stopSpeech() {
+    if (!speechAvailable()) return;
+    try { window.speechSynthesis.cancel(); } catch (e) { /* ignore */ }
+    currentUtterance = null;
+    if (currentSpeakBtn) {
+      currentSpeakBtn.setAttribute('aria-pressed', 'false');
+      currentSpeakBtn.classList.remove('is-playing');
+      currentSpeakBtn.textContent = '🔊 Listen';
+    }
+  }
+
+  function speakPassage(refTitle, passage, btn) {
+    if (!speechAvailable()) {
+      alert('This browser does not support spoken playback.');
+      return;
+    }
+    // Toggle off if already playing
+    if (currentSpeakBtn === btn && window.speechSynthesis.speaking) {
+      stopSpeech();
+      return;
+    }
+    stopSpeech();
+    const text = `${refTitle}. ${plainSpeechText(passage)}`;
+    if (!text.trim()) return;
+    const utter = new SpeechSynthesisUtterance(text);
+    const voice = pickEnglishVoice();
+    if (voice) utter.voice = voice;
+    utter.lang = (voice && voice.lang) || 'en-US';
+    utter.rate = 0.92;
+    utter.pitch = 1.0;
+    utter.onend = () => stopSpeech();
+    utter.onerror = () => stopSpeech();
+    currentUtterance = utter;
+    currentSpeakBtn = btn;
+    if (btn) {
+      btn.setAttribute('aria-pressed', 'true');
+      btn.classList.add('is-playing');
+      btn.textContent = '⏸ Stop';
+    }
+    window.speechSynthesis.speak(utter);
+  }
+
   // ---------- Verse modal ----------
   function ensureVerseModal() {
     let modal = document.getElementById('verseModal');
@@ -138,6 +224,9 @@
         <button class="verse-modal-close" aria-label="Close">&times;</button>
         <h3 id="verseModalTitle" class="verse-modal-title">—</h3>
         <div class="verse-modal-body">Loading…</div>
+        <div class="verse-modal-actions">
+          <button class="verse-modal-listen" type="button" aria-pressed="false">🔊 Listen</button>
+        </div>
         <div class="verse-modal-attribution">English Standard Version (ESV)</div>
       </div>`;
     document.body.appendChild(modal);
@@ -155,6 +244,12 @@
     const modal = ensureVerseModal();
     const titleEl = modal.querySelector('.verse-modal-title');
     const bodyEl = modal.querySelector('.verse-modal-body');
+    const listenBtn = modal.querySelector('.verse-modal-listen');
+    // Reset Listen button (any prior speech is canceled when we open)
+    stopSpeech();
+    listenBtn.disabled = true;
+    listenBtn.textContent = '🔊 Listen';
+    listenBtn.onclick = null;
     titleEl.textContent = ref;
     bodyEl.textContent = 'Loading…';
     modal.classList.add('show');
@@ -167,6 +262,13 @@
         .replace(/\[(\d+)\]/g, '<sup class="vnum">$1</sup>')
         .split(/\n\n+/).map((p) => `<p>${p.trim().replace(/\n/g, '<br/>')}</p>`).join('');
       bodyEl.innerHTML = safe || '<p>(No passage returned.)</p>';
+      // Wire the Listen button now that we have a passage
+      if (data.passage && speechAvailable()) {
+        listenBtn.disabled = false;
+        listenBtn.onclick = () => speakPassage(data.canonical || ref, data.passage, listenBtn);
+      } else if (!speechAvailable()) {
+        listenBtn.style.display = 'none';
+      }
     }).catch((err) => {
       bodyEl.innerHTML = `<p class="verse-modal-error">Could not fetch verse: ${esc(err.message || String(err))}</p>`;
     });
@@ -177,6 +279,7 @@
     if (!modal) return;
     modal.classList.remove('show');
     modal.setAttribute('aria-hidden', 'true');
+    stopSpeech();
   }
 
   // Delegated click handler for any .verse-ref span.

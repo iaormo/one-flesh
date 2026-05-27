@@ -1046,3 +1046,38 @@ body {
     padding: 0.4rem 0.5rem;
   }
 }
+
+/* ---------- Listen button in verse modal ---------- */
+.verse-modal-actions {
+  padding: 0.5rem 1.5rem 0;
+  display: flex;
+  justify-content: flex-end;
+}
+.verse-modal-listen {
+  background: rgba(201, 167, 106, 0.18);
+  color: var(--accent, #7a3b2a);
+  border: 1px solid rgba(122, 59, 42, 0.25);
+  border-radius: 999px;
+  padding: 0.4rem 0.9rem;
+  font-family: var(--sans, 'Inter', sans-serif);
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, transform 0.06s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.verse-modal-listen:hover {
+  background: rgba(201, 167, 106, 0.32);
+}
+.verse-modal-listen:active {
+  transform: scale(0.97);
+}
+.verse-modal-listen:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.verse-modal-listen.is-playing {
+  background: var(--accent, #7a3b2a);
+  color: #f7e8c8;
+  border-color: var(--accent, #7a3b2a);
+}
