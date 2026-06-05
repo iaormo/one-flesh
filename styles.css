@@ -336,6 +336,81 @@ body {
   display: block;
 }
 
+.word-block {
+  padding: 0.7rem 0.9rem;
+  border: 1px solid rgba(201, 167, 106, 0.35);
+  border-radius: 6px;
+  background: rgba(201, 167, 106, 0.06);
+  margin-bottom: 0.4rem;
+}
+
+.word-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.word-term {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.word-original {
+  font-family: var(--serif);
+  font-size: 1.15rem;
+  color: var(--ink);
+}
+
+.word-meta {
+  font-family: var(--sans);
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  margin-top: 0.15rem;
+  margin-bottom: 0.5rem;
+}
+
+.word-meaning {
+  font-family: var(--serif);
+  font-size: 0.97rem;
+  line-height: 1.55;
+  color: var(--ink);
+}
+
+.word-meaning p {
+  margin: 0 0 0.6rem;
+}
+
+.word-meaning em {
+  font-style: italic;
+  color: var(--ink-soft);
+}
+
+.word-takeaway {
+  font-family: var(--serif);
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--ink);
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px dashed rgba(201, 167, 106, 0.4);
+}
+
+.word-takeaway-label {
+  font-family: var(--sans);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-right: 0.35rem;
+}
+
 .reading-block,
 .story-block {
   font-family: var(--serif);
@@ -362,6 +437,61 @@ body {
   color: var(--ink-soft);
 }
 
+.story-source {
+  font-family: var(--sans);
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: var(--ink-soft);
+  font-style: normal;
+  margin-top: 0.5rem;
+  padding-top: 0.4rem;
+  border-top: 0.5px solid rgba(201, 167, 106, 0.3);
+}
+
+.reflection-block {
+  font-style: normal;
+}
+
+/* Mark-as-done */
+.done-row {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 0.5px solid rgba(201, 167, 106, 0.3);
+  display: flex;
+  justify-content: center;
+}
+
+.done-btn {
+  font-family: var(--sans);
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--accent);
+  background: transparent;
+  border: 1.5px solid var(--gold);
+  border-radius: 999px;
+  padding: 0.55rem 1.4rem;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.done-btn:hover {
+  background: rgba(201, 167, 106, 0.12);
+}
+
+.done-btn.is-done {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: var(--spine);
+}
+
+/* A subtle check beside the title once a day is done */
+.day-page.is-done .day-title::after {
+  content: ' ✓';
+  color: var(--gold);
+  font-size: 0.8em;
+}
+
 .questions-block {
   font-family: var(--serif);
   font-size: 0.98rem;
@@ -374,7 +504,7 @@ body {
 }
 
 .questions-block li {
-  margin-bottom: 0.5rem;
+  margin-bottom: 0.7rem;
 }
 
 .prayer-block {

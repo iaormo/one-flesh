@@ -2,7 +2,7 @@
 // Caches the full shell + 365-day content so the app works fully offline.
 // Strategy: stale-while-revalidate for app shell, cache-first for content.
 
-const CACHE_NAME = 'one-flesh-v31';
+const CACHE_NAME = 'one-flesh-v37';
 
 // Local assets only — no third-party CDNs. Anything we ship in /web is here.
 const CORE_ASSETS = [
@@ -13,7 +13,11 @@ const CORE_ASSETS = [
   './content.json',
   './manifest.json',
   './icons/icon-192.svg',
-  './icons/icon-512.svg'
+  './icons/icon-512.svg',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/icon-512-maskable.png',
+  './icons/icon-180.png'
 ];
 
 self.addEventListener('install', (event) => {

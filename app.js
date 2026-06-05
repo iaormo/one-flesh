@@ -309,8 +309,8 @@
   let currentPageIndex = 0;
 
   const POSITION_KEY = 'oneFlesh.lastPage';
-  const START_DATE_KEY = 'oneFlesh.startDate';
-  let startDate = null;
+  const DONE_KEY = 'oneFlesh.doneDays';
+  let doneDays = new Set();
 
   // ---------- Helpers ----------
   function esc(s) {
@@ -326,6 +326,16 @@
     if (opts.linkify !== false) t = linkifyVerses(t);
     const paras = t.split(/\n\n+/).map((p) => p.trim()).filter(Boolean);
     return paras.map((p) => `<p>${p.replace(/\n/g, '<br/>')}</p>`).join('');
+  }
+
+  // Inline markdown: emphasis + verse linkify, no paragraph wrapping.
+  // Used for short fragments that should sit inline (question text, source line).
+  function inlineMd(s) {
+    if (!s) return '';
+    let t = esc(s);
+    t = t.replace(/\*([^*\n]+?)\*/g, '<em>$1</em>');
+    t = linkifyVerses(t);
+    return t;
   }
 
   function scriptureHtml(scripture) {
@@ -350,62 +360,68 @@
     `;
   }
 
+  // Render the word-focus block. Accepts an object describing one key word from
+  // the day's scripture: { term, original, language, gloss, meaning, takeaway }.
+  // Everything except `term`/`meaning` is optional, so older days without a
+  // `word` field simply render nothing.
+  function wordHtml(word) {
+    if (!word || !word.term) return '';
+    const original = word.original
+      ? `<span class="word-original">${esc(word.original)}</span>` : '';
+    const langGloss = [word.language, word.gloss].filter(Boolean).map(esc).join(' · ');
+    const meta = langGloss ? `<div class="word-meta">${langGloss}</div>` : '';
+    const meaning = word.meaning
+      ? `<div class="word-meaning">${md(word.meaning)}</div>` : '';
+    const takeaway = word.takeaway
+      ? `<div class="word-takeaway"><span class="word-takeaway-label">Take this with you:</span> ${md(word.takeaway, { linkify: false }).replace(/^<p>|<\/p>$/g, '')}</div>`
+      : '';
+    return `
+      <div class="section-label">The Word</div>
+      <div class="word-block">
+        <div class="word-head">
+          <span class="word-term">${esc(word.term)}</span>
+          ${original}
+        </div>
+        ${meta}
+        ${meaning}
+        ${takeaway}
+      </div>
+    `;
+  }
+
   function romanize(n) {
     const map = { 1: 'One', 2: 'Two', 3: 'Three', 4: 'Four' };
     return map[n] || n;
   }
 
-  // ---------- Date logic ----------
-  function loadStartDate() {
+  // ---------- Done tracking ----------
+  // Each day can be marked done. We persist the set of completed day numbers
+  // in localStorage so progress survives reloads and works offline.
+  function loadDoneDays() {
     try {
-      const stored = localStorage.getItem(START_DATE_KEY);
-      if (!stored) return null;
-      const d = new Date(stored + 'T00:00:00');
-      return isNaN(d.getTime()) ? null : d;
-    } catch (e) { return null; }
+      const raw = JSON.parse(localStorage.getItem(DONE_KEY) || '[]');
+      return new Set(Array.isArray(raw) ? raw.map(Number) : []);
+    } catch (e) { return new Set(); }
   }
 
-  function saveStartDate(dateStr) {
-    try {
-      if (dateStr) localStorage.setItem(START_DATE_KEY, dateStr);
-      else localStorage.removeItem(START_DATE_KEY);
-    } catch (e) { /* ignore */ }
+  function saveDoneDays() {
+    try { localStorage.setItem(DONE_KEY, JSON.stringify(Array.from(doneDays))); }
+    catch (e) { /* quota etc — non-fatal */ }
   }
 
-  function dateForDay(dayN) {
-    if (!startDate) return null;
-    const d = new Date(startDate.getTime());
-    d.setDate(d.getDate() + (dayN - 1));
-    return d;
+  function isDayDone(dayN) { return doneDays.has(Number(dayN)); }
+
+  function setDayDone(dayN, done) {
+    dayN = Number(dayN);
+    if (done) doneDays.add(dayN); else doneDays.delete(dayN);
+    saveDoneDays();
   }
 
-  function formatDate(d, opts) {
-    if (!d) return '';
-    const options = opts || { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' };
-    try { return d.toLocaleDateString(undefined, options); }
-    catch (e) { return d.toDateString(); }
-  }
+  function doneCount() { return doneDays.size; }
 
-  function formatDateShort(d) {
-    if (!d) return '';
-    return formatDate(d, { month: 'short', day: 'numeric' });
-  }
-
-  function isSameDay(a, b) {
-    return a && b && a.getFullYear() === b.getFullYear() &&
-           a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-  }
-
-  function todayDayNumber() {
-    if (!startDate) return null;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const start = new Date(startDate.getTime());
-    start.setHours(0, 0, 0, 0);
-    const diff = Math.floor((today - start) / (1000 * 60 * 60 * 24));
-    const dayN = diff + 1;
-    if (dayN < 1 || dayN > 365) return null;
-    return dayN;
+  function firstUnfinishedDay() {
+    for (let i = 1; i <= 365; i++) { if (!doneDays.has(i)) return i; }
+    return null;
   }
 
   // ---------- Position persistence ----------
@@ -427,34 +443,46 @@
 
     const bridge = day.bridge ? `<div class="bridge-note"><strong>Bridge note.</strong> ${md(day.bridge)}</div>` : '';
     const seeAlso = day.see_also ? `<div class="see-also"><strong>See also:</strong> ${md(day.see_also)}</div>` : '';
-    const calD = dateForDay(day.day);
-    const today = new Date(); today.setHours(0, 0, 0, 0);
-    const isToday = calD && isSameDay(calD, today);
-    const dateLine = calD
-      ? `<div class="day-date${isToday ? ' is-today' : ''}">${formatDate(calD)}</div>`
-      : '';
+    const done = isDayDone(day.day);
+    if (done) el.classList.add('is-done');
+    const doneBtn = `<button class="done-btn${done ? ' is-done' : ''}" type="button" data-day="${day.day}" aria-pressed="${done ? 'true' : 'false'}">${done ? '✓ Done' : 'Mark as done'}</button>`;
 
     const hasStory = day.story && day.story.trim().length > 0;
+    const storySource = day.story_source
+      ? `<div class="story-source">${inlineMd(day.story_source)}</div>` : '';
     const storyBlock = hasStory
-      ? `<div class="section-label">Story</div><div class="story-block">${md(day.story)}</div>`
+      ? `<div class="section-label">A True Story</div><div class="story-block">${md(day.story)}${storySource}</div>`
       : '';
+    const reflectionBlock = (day.reflection && day.reflection.trim().length > 0)
+      ? `<div class="section-label">Reflection</div><div class="reading-block reflection-block">${md(day.reflection)}</div>`
+      : '';
+    // Questions can be plain strings (older days) or {label, text} objects so we
+    // can tag a question Theological / Devotional / Missional.
+    const questionsHtml = (day.questions || []).map((q) => {
+      if (q && typeof q === 'object') {
+        return `<li>${inlineMd(q.text || '')}</li>`;
+      }
+      return `<li>${md(q)}</li>`;
+    }).join('');
     el.innerHTML = `
       <div class="page-inner">
-        ${dateLine}
         <div class="day-meta">Quarter ${romanize(day.quarter)} · Week ${day.week} · ${esc(day.week_title)}</div>
         <h1 class="day-title">Day ${day.day}. ${esc(day.title)}</h1>
         ${bridge}
         ${scriptureHtml(day.scripture)}
+        ${wordHtml(day.word)}
         <div class="section-label">Reading</div>
         <div class="reading-block">${md(day.reading)}</div>
         ${storyBlock}
+        ${reflectionBlock}
         <div class="section-label">Reflect Together</div>
         <div class="questions-block">
-          <ol>${(day.questions || []).map((q) => `<li>${md(q)}</li>`).join('')}</ol>
+          <ol>${questionsHtml}</ol>
         </div>
         <div class="section-label">Pray Together</div>
         <div class="prayer-block">${md(day.pray)}</div>
         ${seeAlso}
+        <div class="done-row">${doneBtn}</div>
       </div>
       <div class="page-num">Day ${day.day} / 365</div>
     `;
@@ -776,8 +804,7 @@
     const meta = pageMeta[currentIndex];
     if (!meta) { indicator.textContent = `${currentIndex + 1} / ${pageMeta.length}`; return; }
     if (meta.type === 'day') {
-      const d = dateForDay(meta.day);
-      indicator.textContent = d ? `${formatDateShort(d)} · Day ${meta.day}` : `Day ${meta.day} / 365`;
+      indicator.textContent = `Day ${meta.day} / 365${isDayDone(meta.day) ? ' · ✓' : ''}`;
     } else if (meta.type === 'quarter') indicator.textContent = `Quarter ${romanize(meta.quarter)}`;
     else if (meta.type === 'cover') indicator.textContent = 'Cover';
     else if (meta.type === 'about') indicator.textContent = 'Welcome';
@@ -813,44 +840,15 @@
     newEl.scrollTop = 0;
   }
 
-  // ---------- Refresh date displays after start date changes ----------
-  function refreshDateDisplay() {
-    // Re-render the current page so today's date line appears/disappears.
-    if (pageMeta.length) renderPage(currentPageIndex);
-    updatePageIndicator(currentPageIndex);
-
-    const status = $('#startDateStatus');
-    const todayLink = $('#todayReading');
-    if (startDate) {
-      if (status) status.textContent = `Started ${formatDate(startDate)}. Day numbers map to calendar dates.`;
-      const todayN = todayDayNumber();
-      if (todayLink) {
-        if (todayN) {
-          todayLink.textContent = `is Day ${todayN}. Tap to jump.`;
-          todayLink.style.cursor = 'pointer';
-          todayLink.style.textDecoration = 'underline';
-          todayLink.style.color = 'var(--accent)';
-          todayLink.onclick = () => {
-            if (dayToPageIndex[todayN] != null) {
-              goToPage(dayToPageIndex[todayN]);
-              closeDrawer();
-            }
-          };
-        } else {
-          todayLink.textContent = 'is outside the year window.';
-          todayLink.style.cursor = 'default';
-          todayLink.style.textDecoration = 'none';
-          todayLink.onclick = null;
-        }
-      }
-    } else {
-      if (status) status.textContent = 'No start date set. Days display as Day numbers.';
-      if (todayLink) {
-        todayLink.textContent = '—';
-        todayLink.style.cursor = 'default';
-        todayLink.style.textDecoration = 'none';
-        todayLink.onclick = null;
-      }
+  // ---------- Progress display ----------
+  function refreshProgress() {
+    const status = $('#progressStatus');
+    if (status) {
+      const c = doneCount();
+      const next = firstUnfinishedDay();
+      status.textContent = next
+        ? `${c} of 365 marked done. Next up: Day ${next}.`
+        : `All 365 days marked done. Well done.`;
     }
   }
 
@@ -929,8 +927,8 @@
   // ---------- Boot ----------
   async function boot() {
     try {
-      // Load start date BEFORE first paint so day pages show the calendar line.
-      startDate = loadStartDate();
+      // Load completion state before first paint so done marks show immediately.
+      doneDays = loadDoneDays();
 
       const content = await loadContent();
       buildMeta(content);
@@ -963,30 +961,39 @@
       goBtn.addEventListener('click', doJump);
       dayInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') doJump(); });
 
-      // Start-date controls.
-      const startDateInput = $('#startDateInput');
-      const setStartBtn = $('#setStartBtn');
-      const clearStartBtn = $('#clearStartBtn');
-      if (startDate && startDateInput) {
-        const y = startDate.getFullYear();
-        const m = String(startDate.getMonth() + 1).padStart(2, '0');
-        const d = String(startDate.getDate()).padStart(2, '0');
-        startDateInput.value = `${y}-${m}-${d}`;
-      }
-      if (setStartBtn) setStartBtn.addEventListener('click', () => {
-        const val = startDateInput.value;
-        if (!val) return;
-        startDate = new Date(val + 'T00:00:00');
-        saveStartDate(val);
-        refreshDateDisplay();
+      // Progress controls.
+      const jumpUnfinishedBtn = $('#jumpUnfinishedBtn');
+      if (jumpUnfinishedBtn) jumpUnfinishedBtn.addEventListener('click', () => {
+        const d = firstUnfinishedDay();
+        if (d && dayToPageIndex[d] != null) { goToPage(dayToPageIndex[d]); closeDrawer(); }
       });
-      if (clearStartBtn) clearStartBtn.addEventListener('click', () => {
-        startDate = null;
-        saveStartDate(null);
-        if (startDateInput) startDateInput.value = '';
-        refreshDateDisplay();
+      const resetProgressBtn = $('#resetProgressBtn');
+      if (resetProgressBtn) resetProgressBtn.addEventListener('click', () => {
+        if (!confirm('Clear all "done" marks? This cannot be undone.')) return;
+        doneDays = new Set();
+        saveDoneDays();
+        refreshProgress();
+        renderPage(currentPageIndex);
+        updatePageIndicator(currentPageIndex);
       });
-      refreshDateDisplay();
+
+      // Mark-as-done toggle. Delegated because day pages are rebuilt on each render.
+      document.addEventListener('click', (e) => {
+        const btn = e.target.closest && e.target.closest('.done-btn');
+        if (!btn) return;
+        const dayN = Number(btn.dataset.day);
+        const nowDone = !isDayDone(dayN);
+        setDayDone(dayN, nowDone);
+        btn.classList.toggle('is-done', nowDone);
+        btn.setAttribute('aria-pressed', nowDone ? 'true' : 'false');
+        btn.textContent = nowDone ? '✓ Done' : 'Mark as done';
+        const page = btn.closest('.day-page');
+        if (page) page.classList.toggle('is-done', nowDone);
+        updatePageIndicator(currentPageIndex);
+        refreshProgress();
+      });
+
+      refreshProgress();
 
       // Swipe.
       wireSwipe();
