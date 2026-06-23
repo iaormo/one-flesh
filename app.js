@@ -212,6 +212,68 @@
   }
 
   // ---------- Verse modal ----------
+  // Options for a full-chapter fetch: every verse numbered (including the first).
+  const CHAPTER_OPTS = [
+    'include-headings=false',
+    'include-footnotes=false',
+    'include-passage-references=false',
+    'include-verse-numbers=true',
+    'include-first-verse-numbers=true',
+    'include-passage-horizontal-lines=false',
+    'include-heading-horizontal-lines=false',
+    'include-short-copyright=false',
+  ].join('&');
+
+  async function fetchEsvChapter(chapterRef) {
+    const cache = loadEsvCache();
+    const key = 'ch|' + chapterRef;
+    if (cache[key]) return cache[key];
+    const url = `https://api.esv.org/v3/passage/text/?q=${encodeURIComponent(chapterRef)}&${CHAPTER_OPTS}`;
+    const res = await fetch(url, { headers: { 'Authorization': `Token ${ESV_TOKEN}` } });
+    if (!res.ok) throw new Error(`ESV API ${res.status}`);
+    const data = await res.json();
+    const passage = (Array.isArray(data.passages) ? data.passages : [])
+      .map((p) => (p || '').trim()).filter(Boolean).join('\n\n');
+    const out = { canonical: data.canonical || chapterRef, passage };
+    cache[key] = out; saveEsvCache(cache);
+    return out;
+  }
+
+  // Parse a reference like "Genesis 2:18, 22–23" into the chapter ("Genesis 2")
+  // and the set of verse numbers to highlight ({18, 22, 23}).
+  function parseChapterRef(ref) {
+    if (!ref) return null;
+    const m = ref.match(new RegExp('^\\s*(' + BOOK_PATTERN + ')\\.?\\s+(\\d+)(?::([\\d,\\s\\u2013\\u2014-]*))?'));
+    if (!m) return null;
+    const book = m[1].replace(/\s+/g, ' ').trim();
+    const chap = m[2];
+    const verses = new Set();
+    if (m[3]) {
+      const re = /(\d+)(?:[–—-](\d+))?/g; let mm;
+      while ((mm = re.exec(m[3]))) {
+        const a = parseInt(mm[1], 10);
+        const b = mm[2] ? parseInt(mm[2], 10) : a;
+        for (let v = a; v <= b && (v - a) < 200; v++) verses.add(v);
+      }
+    }
+    return { chapterRef: `${book} ${chap}`, verses };
+  }
+
+  // Build chapter HTML from ESV plain text, highlighting the given verse numbers.
+  function chapterHtml(passage, highlight) {
+    const clean = String(passage || '').replace(/\(ESV\)\s*$/i, '').trim();
+    const parts = clean.split(/\[(\d+)\]/);
+    let html = '';
+    if (parts[0] && parts[0].trim()) html += `<span class="ch-lead">${esc(parts[0].trim())}</span> `;
+    for (let i = 1; i < parts.length; i += 2) {
+      const num = parseInt(parts[i], 10);
+      const txt = (parts[i + 1] || '').replace(/\s+/g, ' ').trim();
+      const hl = highlight && highlight.has(num) ? ' is-highlight' : '';
+      html += `<span class="ch-v${hl}" data-v="${num}"><sup class="vnum">${num}</sup>${esc(txt)} </span>`;
+    }
+    return html || '<p>(No passage returned.)</p>';
+  }
+
   function ensureVerseModal() {
     let modal = document.getElementById('verseModal');
     if (modal) return modal;
@@ -225,6 +287,7 @@
         <h3 id="verseModalTitle" class="verse-modal-title">—</h3>
         <div class="verse-modal-body">Loading…</div>
         <div class="verse-modal-actions">
+          <button class="verse-modal-chapter" type="button">Read full chapter ›</button>
           <button class="verse-modal-listen" type="button" aria-pressed="false">🔊 Listen</button>
         </div>
         <div class="verse-modal-attribution">English Standard Version (ESV)</div>
@@ -234,44 +297,99 @@
       if (e.target === modal) closeVerseModal();
     });
     modal.querySelector('.verse-modal-close').addEventListener('click', closeVerseModal);
+    modal.querySelector('.verse-modal-chapter').addEventListener('click', () => {
+      if (modal.dataset.mode === 'chapter') renderVerseView(modal.dataset.ref);
+      else renderChapterView(modal.dataset.ref);
+    });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && modal.classList.contains('show')) closeVerseModal();
     });
     return modal;
   }
 
-  function openVerseModal(ref) {
+  // Point the Listen button at whatever passage is currently shown.
+  function wireListen(label, passage) {
     const modal = ensureVerseModal();
-    const titleEl = modal.querySelector('.verse-modal-title');
-    const bodyEl = modal.querySelector('.verse-modal-body');
     const listenBtn = modal.querySelector('.verse-modal-listen');
-    // Reset Listen button (any prior speech is canceled when we open)
     stopSpeech();
-    listenBtn.disabled = true;
     listenBtn.textContent = '🔊 Listen';
     listenBtn.onclick = null;
+    if (!speechAvailable()) { listenBtn.style.display = 'none'; return; }
+    listenBtn.style.display = '';
+    if (passage) {
+      listenBtn.disabled = false;
+      listenBtn.onclick = () => speakPassage(label, passage, listenBtn);
+    } else {
+      listenBtn.disabled = true;
+    }
+  }
+
+  // Single verse / passage view (the default when a reference is tapped).
+  function renderVerseView(ref) {
+    const modal = ensureVerseModal();
+    modal.dataset.ref = ref;
+    modal.dataset.mode = 'verse';
+    const titleEl = modal.querySelector('.verse-modal-title');
+    const bodyEl = modal.querySelector('.verse-modal-body');
+    const chapBtn = modal.querySelector('.verse-modal-chapter');
+    chapBtn.style.display = parseChapterRef(ref) ? '' : 'none';
+    chapBtn.textContent = 'Read full chapter ›';
     titleEl.textContent = ref;
-    bodyEl.textContent = 'Loading…';
-    modal.classList.add('show');
-    modal.setAttribute('aria-hidden', 'false');
+    bodyEl.innerHTML = 'Loading…';
+    stopSpeech();
+    modal.querySelector('.verse-modal-listen').disabled = true;
     fetchEsv(ref).then((data) => {
-      if (!modal.classList.contains('show')) return;
+      if (!modal.classList.contains('show') || modal.dataset.mode !== 'verse') return;
       titleEl.textContent = data.canonical || ref;
-      // Convert plain-text passage to simple HTML: paragraphs + verse-number markers.
       const safe = esc(data.passage)
         .replace(/\[(\d+)\]/g, '<sup class="vnum">$1</sup>')
         .split(/\n\n+/).map((p) => `<p>${p.trim().replace(/\n/g, '<br/>')}</p>`).join('');
       bodyEl.innerHTML = safe || '<p>(No passage returned.)</p>';
-      // Wire the Listen button now that we have a passage
-      if (data.passage && speechAvailable()) {
-        listenBtn.disabled = false;
-        listenBtn.onclick = () => speakPassage(data.canonical || ref, data.passage, listenBtn);
-      } else if (!speechAvailable()) {
-        listenBtn.style.display = 'none';
-      }
+      bodyEl.scrollTop = 0;
+      wireListen(data.canonical || ref, data.passage);
     }).catch((err) => {
       bodyEl.innerHTML = `<p class="verse-modal-error">Could not fetch verse: ${esc(err.message || String(err))}</p>`;
     });
+  }
+
+  // Full-chapter view, with the originally tapped verse(s) highlighted.
+  function renderChapterView(ref) {
+    const modal = ensureVerseModal();
+    const parsed = parseChapterRef(ref);
+    if (!parsed) { renderVerseView(ref); return; }
+    modal.dataset.mode = 'chapter';
+    const titleEl = modal.querySelector('.verse-modal-title');
+    const bodyEl = modal.querySelector('.verse-modal-body');
+    const chapBtn = modal.querySelector('.verse-modal-chapter');
+    chapBtn.textContent = '‹ Back to the verse';
+    titleEl.textContent = parsed.chapterRef;
+    bodyEl.innerHTML = 'Loading…';
+    stopSpeech();
+    modal.querySelector('.verse-modal-listen').disabled = true;
+    fetchEsvChapter(parsed.chapterRef).then((data) => {
+      if (!modal.classList.contains('show') || modal.dataset.mode !== 'chapter') return;
+      titleEl.textContent = data.canonical || parsed.chapterRef;
+      bodyEl.innerHTML = `<div class="chapter-body">${chapterHtml(data.passage, parsed.verses)}</div>`;
+      // Scroll the first highlighted verse into view.
+      const hl = bodyEl.querySelector('.ch-v.is-highlight');
+      if (hl) {
+        const bRect = bodyEl.getBoundingClientRect();
+        const hRect = hl.getBoundingClientRect();
+        bodyEl.scrollTop += (hRect.top - bRect.top) - 60;
+      } else {
+        bodyEl.scrollTop = 0;
+      }
+      wireListen(data.canonical || parsed.chapterRef, data.passage);
+    }).catch((err) => {
+      bodyEl.innerHTML = `<p class="verse-modal-error">Could not fetch chapter: ${esc(err.message || String(err))}</p>`;
+    });
+  }
+
+  function openVerseModal(ref) {
+    const modal = ensureVerseModal();
+    modal.classList.add('show');
+    modal.setAttribute('aria-hidden', 'false');
+    renderVerseView(ref);
   }
 
   function closeVerseModal() {
@@ -372,11 +490,14 @@
     const meta = langGloss ? `<div class="word-meta">${langGloss}</div>` : '';
     const meaning = word.meaning
       ? `<div class="word-meaning">${md(word.meaning)}</div>` : '';
+    const related = word.related
+      ? `<div class="word-related"><span class="word-related-label">Related Scripture:</span> ${md(word.related).replace(/^<p>|<\/p>$/g, '')}</div>`
+      : '';
     const takeaway = word.takeaway
       ? `<div class="word-takeaway"><span class="word-takeaway-label">Take this with you:</span> ${md(word.takeaway, { linkify: false }).replace(/^<p>|<\/p>$/g, '')}</div>`
       : '';
     return `
-      <div class="section-label">The Word</div>
+      <div class="section-label">Word in the Text</div>
       <div class="word-block">
         <div class="word-head">
           <span class="word-term">${esc(word.term)}</span>
@@ -384,6 +505,7 @@
         </div>
         ${meta}
         ${meaning}
+        ${related}
         ${takeaway}
       </div>
     `;
@@ -471,7 +593,7 @@
         ${bridge}
         ${scriptureHtml(day.scripture)}
         ${wordHtml(day.word)}
-        <div class="section-label">Reading</div>
+        <div class="section-label">In the Word</div>
         <div class="reading-block">${md(day.reading)}</div>
         ${storyBlock}
         ${reflectionBlock}

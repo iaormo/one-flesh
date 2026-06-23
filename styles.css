@@ -411,6 +411,31 @@ body {
   margin-right: 0.35rem;
 }
 
+.word-related {
+  font-family: var(--serif);
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px dashed rgba(201, 167, 106, 0.4);
+}
+
+.word-related-label {
+  font-family: var(--sans);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-right: 0.35rem;
+}
+
+.word-related em {
+  font-style: italic;
+  color: var(--ink);
+}
+
 .reading-block,
 .story-block {
   font-family: var(--serif);
@@ -1181,8 +1206,50 @@ body {
 .verse-modal-actions {
   padding: 0.5rem 1.5rem 0;
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
 }
+.verse-modal-chapter {
+  background: transparent;
+  color: var(--accent, #7a3b2a);
+  border: 1px solid rgba(122, 59, 42, 0.30);
+  border-radius: 999px;
+  padding: 0.4rem 0.9rem;
+  font-family: var(--sans, 'Inter', sans-serif);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease, transform 0.06s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.verse-modal-chapter:hover { background: rgba(201, 167, 106, 0.16); }
+.verse-modal-chapter:active { transform: scale(0.97); }
+
+/* Full-chapter view */
+.chapter-body {
+  font-family: var(--serif, 'Cormorant Garamond', Georgia, serif);
+  font-size: 1.02rem;
+  line-height: 1.7;
+}
+.chapter-body .ch-v { transition: background 0.15s ease; }
+.chapter-body .ch-v .vnum {
+  font-family: var(--sans, 'Inter', sans-serif);
+  font-size: 0.62em;
+  color: #b08530;
+  margin-right: 0.15em;
+  vertical-align: super;
+  font-weight: 600;
+}
+.chapter-body .ch-v.is-highlight {
+  background: rgba(201, 167, 106, 0.40);
+  border-radius: 4px;
+  padding: 0.05em 0.15em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.chapter-body .ch-v.is-highlight .vnum { color: var(--accent, #7a3b2a); }
 .verse-modal-listen {
   background: rgba(201, 167, 106, 0.18);
   color: var(--accent, #7a3b2a);
