@@ -2,7 +2,7 @@
 // Caches the full shell + 365-day content so the app works fully offline.
 // Strategy: stale-while-revalidate for app shell, cache-first for content.
 
-const CACHE_NAME = 'one-flesh-v39';
+const CACHE_NAME = 'one-flesh-v40';
 
 // Local assets only — no third-party CDNs. Anything we ship in /web is here.
 const CORE_ASSETS = [
